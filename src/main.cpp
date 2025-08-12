@@ -8,28 +8,28 @@
 #include "esp_err.h"
 #include "BLEDevice.h"
 
-// #define PIN_L_SERVO 32
-// #define PIN_R_SERVO 33
-// #define PIN_ARM 25
+#define PIN_ROTATE 19
+#define PIN_SERVO1 18
+#define PIN_SERVO2 17
+#define PIN_SERVO3 16
 #define PIN_WRIST 26
 #define PIN_CLAW 27
 #define PIN_FEEDBACK_CLAW 32
-
-// #define WRIST_MIN 0
-// #define WRIST_MAX 180
 
 #define CLAW_MIN 110
 #define CLAW_MAX 170
 
 #define ARM_SPEED 2
 
-int cur_wrist_angle = 90;
-int cur_claw_angle = CLAW_MIN;
-
 uint8_t new_mac[] = {0x7c, 0x9e, 0xbd, 0xfa, 0x0b, 0xac};
 
 ServoSmooth _claw_servo;
 FeedbackServo claw_servo(&_claw_servo, "/servo_1.dat", PIN_FEEDBACK_CLAW, CLAW_MIN, CLAW_MAX);
+ServoSmooth wrist_servo;
+ServoSmooth rotate_servo;
+ServoSmooth servo1;
+ServoSmooth servo2;
+ServoSmooth servo3;
 
 void change_mac(){
   if (BLEDevice::getInitialized()) BLEDevice::deinit(true);
@@ -61,50 +61,145 @@ void connect_ps4_controller(){
     Serial.println(str);
 }
 
-void static write_angle(Servo& servo, int angle, int& cur_angle)
+void static write_feedback_angle(FeedbackServo& servo, int angle)
 {
-    cur_angle = constrain(angle, 0, 180);
-    servo.write(cur_angle);
-
-    // Serial.printf("angle: %d cur_angle: %d\n", angle, cur_angle);
+    servo.setTargetAngle(angle);
 }
 
-void static write_feedback_angle(FeedbackServo& servo, int angle, int& cur_angle)
+void static write_angle(Smooth& servo, int angle, int& cur_angle)
 {
     cur_angle = constrain(angle, 0, 180);
-    servo.setTargetAngle(cur_angle);
+    servo.setTargetDeg(cur_angle);
+}
 
-    // Serial.printf("angle: %d cur_angle: %d\n", angle, cur_angle);
+void static write_angle(Smooth& servo, int angle)
+{
+    servo.setTargetDeg(angle);
 }
 
 void do_claw(){
-    static uint32_t tmr;
-    static bool claw, unclaw;
 
+    static int angle = claw_servo.getCurrentAngle();
     if (PS4.Cross()) // разомкнуть
     {
-        write_feedback_angle(claw_servo, CLAW_MIN, cur_claw_angle);
-        unclaw = true;
+        write_feedback_angle(claw_servo, CLAW_MIN);
+        angle = CLAW_MIN;
     }
     else if (PS4.Square()) // замкнуть
     {
-        write_feedback_angle(claw_servo, CLAW_MAX, cur_claw_angle);
-        claw = true;
+        write_feedback_angle(claw_servo, CLAW_MAX);
+        angle = CLAW_MAX;
     }
 
     // плавное сведение
-    int angle;
     if (PS4.L2()) // разомкнуть
     {
-        angle = constrain(cur_claw_angle + ARM_SPEED, CLAW_MIN, CLAW_MAX);
-        write_feedback_angle(claw_servo, angle, cur_claw_angle);
+        angle = constrain(angle + ARM_SPEED, CLAW_MIN, CLAW_MAX);
+        write_feedback_angle(claw_servo, angle);
         log_d("claw angle: %d\n", angle);
     }
     else if (PS4.R2()) // замкнуть
     {
-        angle = constrain(cur_claw_angle - ARM_SPEED, CLAW_MIN, CLAW_MAX);
-        write_feedback_angle(claw_servo, angle, cur_claw_angle);
+        angle = constrain(angle - ARM_SPEED, CLAW_MIN, CLAW_MAX);
+        write_feedback_angle(claw_servo, angle);
         log_d("claw angle: %d\n", angle);
+    }
+}
+
+void do_wrist(){
+
+    static int angle = 90;
+    if (PS4.L1())
+    {
+        angle = constrain(angle + ARM_SPEED, 0, 180);
+        write_angle(wrist_servo, angle);
+        log_d("wrist angle: %d\n", angle);
+    }
+    else if (PS4.R1())
+    {
+        angle = constrain(angle - ARM_SPEED, 0, 180);
+        write_angle(wrist_servo, angle);
+        log_d("wrist angle: %d\n", angle);
+    }
+}
+
+void do_rotate(){
+
+    static int angle = 90;
+    if (PS4.Left())
+    {
+        angle = constrain(angle + ARM_SPEED, 0, 180);
+        write_angle(rotate_servo, angle);
+        log_d("rotate angle: %d\n", angle);
+    }
+    else if (PS4.Right())
+    {
+        angle = constrain(angle - ARM_SPEED, 0, 180);
+        write_angle(rotate_servo, angle);
+        log_d("rotate angle: %d\n", angle);
+    }
+}
+
+void do_servo1(){
+
+    byte RX = PS4.RStickX();
+    if (RX == 128)
+        return;
+
+    static int angle = 90;
+    if (RX < 128) // up
+    {
+        angle = constrain(angle + ARM_SPEED, 0, 180);
+        write_angle(servo1, angle);
+        log_d("servo1 angle: %d\n", angle);
+    }
+    else
+    {
+        angle = constrain(angle - ARM_SPEED, 0, 180);
+        write_angle(servo1, angle);
+        log_d("servo1 angle: %d\n", angle);
+    }
+}
+
+void do_servo2(){
+
+    byte RY = PS4.RStickY();
+    if (RY == 128)
+        return;
+
+    static int angle = 90;
+    if (RY > 128) // up
+    {
+        angle = constrain(angle + ARM_SPEED, 0, 180);
+        write_angle(servo2, angle);
+        log_d("servo2 angle: %d\n", angle);
+    }
+    else
+    {
+        angle = constrain(angle - ARM_SPEED, 0, 180);
+        write_angle(servo2, angle);
+        log_d("servo2 angle: %d\n", angle);
+    }
+}
+
+void do_servo3(){
+
+    byte LY = PS4.LStickY();
+    if (LY == 128)
+        return;
+
+    static int angle = 90;
+    if (LY < 128) // up
+    {
+        angle = constrain(angle + ARM_SPEED, 0, 180);
+        write_angle(servo3, angle);
+        log_d("servo2 angle: %d\n", angle);
+    }
+    else
+    {
+        angle = constrain(angle - ARM_SPEED, 0, 180);
+        write_angle(servo3, angle);
+        log_d("servo2 angle: %d\n", angle);
     }
 }
 
@@ -118,6 +213,36 @@ void setup(){
     _claw_servo.attach(PIN_CLAW);
     _claw_servo.setSpeed(CLAW_MAX);
     _claw_servo.setAccel(1.0);
+
+    wrist_servo.setTargetDeg(90);
+    wrist_servo.setAutoDetach(false);
+    wrist_servo.attach(PIN_WRIST);
+    wrist_servo.setSpeed(180);
+    wrist_servo.setAccel(1.0);
+
+    rotate_servo.setTargetDeg(90);
+    rotate_servo.setAutoDetach(false);
+    rotate_servo.attach(PIN_ROTATE);
+    rotate_servo.setSpeed(90);
+    rotate_servo.setAccel(0);
+
+    servo1.setTargetDeg(90);
+    servo1.setAutoDetach(false);
+    servo1.attach(PIN_SERVO1);
+    servo1.setSpeed(30);
+    servo1.setAccel(0);
+
+    servo2.setTargetDeg(90);
+    servo2.setAutoDetach(false);
+    servo2.attach(PIN_SERVO2);
+    servo2.setSpeed(90);
+    servo2.setAccel(0);
+
+    servo3.setTargetDeg(90);
+    servo3.setAutoDetach(false);
+    servo3.attach(PIN_SERVO3);
+    servo3.setSpeed(180);
+    servo3.setAccel(1.0);
 }
 
 void loop(){
@@ -125,8 +250,25 @@ void loop(){
     if (millis() - tmr >= 20){
         tmr = millis();
 
-        do_claw();
-        claw_servo.tickManual();
-    }
+        if (PS4.isConnected()){
+            do_claw();
+            do_wrist();
 
+            do_servo3();
+            claw_servo.tickManual();
+            wrist_servo.tickManual();
+            rotate_servo.tickManual();
+            servo1.tickManual();
+            servo2.tickManual();
+            servo3.tickManual();
+
+            static uint32_t tmr2;
+            if (millis() - tmr2 >= 100){
+                tmr2 = millis();
+                do_rotate();
+                do_servo1();
+                do_servo2();
+            }
+        }
+    }
 }
